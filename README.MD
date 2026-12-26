@@ -85,3 +85,52 @@ Next we will se is laptop ping to any of the PLC and record in wireshark, so we 
 i reconfigured and tick the intervlan and connected my laptop to s71200 in vlan 10 spare port and changes my laptop ip as per the vlan 10 so now i am in vlan10 and when i ping any IP which is within subnet it broadcast in vlan but when i ping any address outof subnet it dont broadcast also for the IP which the router know the mac it dont broadcast. 
 
 For s71200 port accept only s71200 so what i did i check connection after every connection ok i check information then mac take mac and put in unicast corresponding to the VLAN and port and lock it. After that i connect the cable to P0.1 and set IP accordingly and checked but it dont reach the router. i also check by connecting my cable to the s71200 plc spare port in that case my laptop reaches to s71200 plc but not the router.
+
+
+
+****************************************************************************
+Practical Task 3:
+S615 as router and firewall between the cells (N03)
+Situation: in Task 2 the switch could route between the VLANs, but a switch doesn't check who is allowed to talk to whom. Now all traffic between the cells must go through the S615.
+
+Requirements
+
+The S615 is the gateway for Cell A, Cell B and Engineering. The switch doesn't route anymore.
+Only one cable between XC208 and S615 (trunk with VLAN 10, 20 and 30).
+The trunk is secure: native VLAN not used, only tagged frames.
+Engineering reaches both PLCs through the S615.
+Proof that the traffic really goes through the S615 and not through the switch.
+
+**********************************Solution*************************************
+First I made the drawing with all VLANs, IP addresses and firewall rules.
+
+In scalance XC208 I kept the old gateway IPs and used the next number for the S615:
+Cell A (VLAN 10): 10.60.5.2 /26
+Cell B (VLAN 20): 10.60.5.66 /27
+Engineering (VLAN 30): 10.60.5.98 /28
+
+In XC208 I unticked the single hop inter-vlan routing >> Set values, so the switch can't route and can't bypass the firewall. Then I made P0.4 as trunk: M in VLAN 10, 20 and 30, port VID 999, tagged frames only and ingress filtering on.
+
+I reset the S615 to factory settings and made the same trunk on P1. First the trunk was not working because P1 was not a member of VLAN 10, 20 and 30. So a trunk must be the same on both sides.
+
+After that the S615 could ping the switch, but the switch could not ping the S615. The reason was the firewall page Predefined. Predefined is for traffic to the S615 itself, IP Rules is for traffic through the S615. I allowed ping from all three VLANs, but HTTPS and SSH only from Engineering.
+
+Firewall rules (IP Rules):
+0. Accept VLAN 30 to VLAN 10, engineering needs the S7-1200
+1. Accept VLAN 30 to VLAN 20, engineering needs the S7-1500
+2. Drop VLAN 10 to VLAN 20
+3. Drop VLAN 20 to VLAN 10
+
+In TIA Portal I changed the router address of both PLCs to the S615: 10.60.5.2 for the S7-1200 and 10.60.5.66 for the S7-1500. The laptop got 10.60.5.98.
+
+For the configuration I used a spare port. When everything was working I accessed the S615 through VLAN 30 and disabled all spare ports on both devices.
+
+Test: laptop on P0.3 with Wi-Fi off
+Ping 10.60.5.62 (S7-1200) replies with TTL 254. It starts at 255, so there is one router in between.
+Ping 10.60.5.94 (S7-1500) replies with TTL 29. It starts at 30, so there is one router in between.
+
+But the TTL is the same when the switch is routing, so this alone is no proof. So I disconnected the trunk cable and pinged again, and no ping reached the PLCs. It means the only way is through the S615.
+
+I also connected my laptop to the S7-1200 spare port with a VLAN 10 IP. The laptop reached the S7-1200 but not the S7-1500. This doesn't prove the firewall, because P0.1 is locked to the MAC address of the S7-1200 and my laptop is stopped there before it reaches the S615.
+
+Still open: the two drop rules are set but not tested. This comes in Task 4.
