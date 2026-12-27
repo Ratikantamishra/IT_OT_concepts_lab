@@ -134,3 +134,114 @@ But the TTL is the same when the switch is routing, so this alone is no proof. S
 I also connected my laptop to the S7-1200 spare port with a VLAN 10 IP. The laptop reached the S7-1200 but not the S7-1500. This doesn't prove the firewall, because P0.1 is locked to the MAC address of the S7-1200 and my laptop is stopped there before it reaches the S615.
 
 Still open: the two drop rules are set but not tested. This comes in Task 4.
+
+
+******************************************************************************************************************************************************************
+Practical Task 4: only what is needed (N04)
+
+Situation: The auditor sees your rule "Engineering → Cell A, service: all" and says: "All? Why?"
+
+Requirements
+
+Engineering can go online with both PLCs in TIA Portal and ping them. Nothing else gets through to the PLCs.
+No rule uses the service "all" with Accept.
+Everything else is dropped and logged.
+Prove that one other service from Engineering to a PLC is blocked. It must have worked before you blocked it.
+Prove that the S615 blocks Cell A → Cell B, and not the port lock.
+Each rule has a one-line reason.
+
+
+******************************************************Solution***************************************************
+Ok so now in task 3 i have selected service any so this allows everything, now only the tia portal and ping should go so i need to know which ports are used for these services so i will create a service and add those ports and allow them in firewall.  this satisfy the requirement 1
+
+ok so i will replace the service all with the new created services this will satisfy the requirement 2.
+
+now everything else is dropping but i need to log these also so this will satisfy the requirement 3.
+
+so for requirement 4 i will check the communication with HTTPS and tia portal and after the changes i will check it should allow the tia portal not the HTTPS.
+
+after the firewall set i will try to access from s71200 to s71500 and see the s615 blockes, logs but not lock the port for requirement 5
+
+for requirement 6 i need to write why i need that firewall rule
+
+In Task 3 I used the service "all", so everything was allowed. Now I need only TIA Portal and ping.
+TIA Portal uses TCP port 102, so I created the service "TIA" in IP Services.
+Ping has no port because it is ICMP, so I created it in ICMP Services.
+
+Firewall rules and why they exist:
+0. Accept VLAN 30 to VLAN 10, TIA: engineering must program and diagnose the S7-1200
+1. Accept VLAN 30 to VLAN 20, TIA: engineering must program and diagnose the S7-1500
+2. Accept VLAN 30 to VLAN 10, ping: to check quickly if the S7-1200 is reachable
+3. Accept VLAN 30 to VLAN 20, ping: to check quickly if the S7-1500 is reachable
+4. Drop VLAN 10 to VLAN 20: a problem in Cell A must not spread to Cell B
+5. Drop VLAN 20 to VLAN 10: a problem in Cell B must not spread to Cell A
+6. Drop VLAN 30 to VLAN 10, all: everything not allowed above is blocked and visible in the log
+7. Drop VLAN 30 to VLAN 20, all: same for Cell B
+
+Log level: accept = info, blocked from engineering = warning, blocked between cells = critical. Traffic between cells should never happen, so it is critical.
+
+Test 1: HTTPS
+Before: I enabled the web server on both PLCs and the page opened from the laptop.
+After: the page doesn't open anymore, but TIA Portal goes online and ping replies.
+The log shows DROP(6) and DROP(7) with port 443.
+
+Test 2: Cell A to Cell B
+First I connected the laptop to the S7-1200 spare port. Ping to the S7-1500 failed, but also ping to the gateway 10.60.5.2 failed. So the port lock stopped me and not the firewall. This is no proof.
+Then I removed the lock on P0.1 for the test, laptop with IP 10.60.5.30 in VLAN 10.
+Ping 10.60.5.2 (S615) replies, so I reach the firewall.
+Ping 10.60.5.94 (S7-1500) request timed out.
+The log shows DROP(4) in:vlan10 out:vlan20 from 10.60.5.30 to 10.60.5.94. It means the S615 is blocking.
+
+After the test I locked P0.1 again and switched off the web servers.
+
+What I learned: a failed ping alone proves nothing. The log shows who really blocked it.
+
+
+**********************************************************************************************************************************************************
+
+Practical Task 5:
+Two machines with the same IP address (N03, NAT)
+Situation: a supplier delivers two identical machines. Both PLCs have 192.168.1.10 and the supplier doesn't change it. Engineering must reach both.
+
+Requirements
+
+Both PLCs have exactly the same IP address.
+The laptop reaches both at the same time, each with its own address.
+Proof that two different PLCs answer.
+Proof of the translation: address outside and address inside.
+The firewall allows only TIA and ping.
+Why NAT and not change the IP?
+
+**********************************Solution*************************************
+![Drawing](drawing.jpg)
+
+One router can't have the same network twice, so I used two devices for NAT:
+
+Laptop types in 10.60.5.3   >> XC208 (static NAT)       >> 192.168.1.10 S7-1200
+Laptop types in 10.60.5.130 >> S615 (NETMAP Destination) >> 192.168.1.10 S7-1500
+
+Machine 1 (S7-1200)
+The XC208 has VLAN 10 outside (10.60.5.2) and VLAN 40 inside (192.168.1.1). NAT needs two networks, so both ports can't be in the same VLAN.
+First only the S615 could ping 10.60.5.3, not the laptop. Most likely the XC208 can't send the answer to a network which is not directly connected. So I enabled masquerading for VLAN 10 in the S615. Now the request comes from 10.60.5.1, which the XC208 knows, and the answer comes back.
+
+Machine 2 (S7-1500)
+I created a new VLAN 50 for this machine, so Cell B stays as it is. The S615 has 192.168.1.1, this is the gateway of the PLC.
+The outside address 10.60.5.130 is from the free part of my address plan.
+
+Firewall
+Only TIA (TCP 102) and ping are allowed from engineering. Everything else is dropped and logged, also between the new machine and the cells.
+The S615 changes the destination before the firewall checks it. So the rule for machine 2 needs 192.168.1.10 and not 10.60.5.130.
+
+Result
+Both PLCs are online in TIA at the same time, both with 192.168.1.10.
+Ping 10.60.5.3: TTL 253, S7-1200 starts at 255, two routers in between (S615 and XC208)
+Ping S7-1500: TTL 29, it starts at 30, one router in between (S615)
+The different TTL shows that two different PLCs answer.
+
+Why NAT and not change the IP?
+The supplier's program, HMI and drives use these addresses, so he doesn't change them. With NAT every machine gets a unique address in our network and the machine stays as it was delivered.
+
+What I learned
+NAT is not a firewall. The laptop also reaches 192.168.1.10 directly, and this is always the S7-1500.
+The normal "Go online" for the S7-1200 failed, because TIA used 192.168.1.10 from the project. With "Extended go online" and 10.60.5.3 it works.
+With two identical machines this can load a program into the wrong PLC. So always use the outside address and check with Flash LED before download.
